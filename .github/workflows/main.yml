@@ -37,7 +37,7 @@ jobs:
           mkdir -p .ci-source
 
           while IFS= read -r -d '' file; do
-            folder=".ci-source/$(basename "$file" .zip)"
+            folder="$GITHUB_WORKSPACE/.ci-source/$(basename "$file" .zip)"
             mkdir -p "$folder"
             unzip -oq "$file" -d "$folder"
           done < <(find . -maxdepth 4 -type f -iname '*.zip' \
@@ -48,10 +48,11 @@ jobs:
         run: |
           set -e
 
-          PROJECT_FILE=$(find . -type f \
+          PROJECT_FILE=$(find "$GITHUB_WORKSPACE" \
+            -type f \
             \( -path '*/app/build.gradle' \
             -o -path '*/app/build.gradle.kts' \) \
-            ! -path './.git/*' \
+            ! -path '*/.git/*' \
             -print -quit)
 
           if [ -z "$PROJECT_FILE" ]; then
@@ -66,12 +67,12 @@ jobs:
           echo "sdk.dir=$ANDROID_SDK_ROOT" \
             > "$PROJECT_DIR/local.properties"
 
-          echo "Found: $PROJECT_DIR"
+          echo "PROJECT FOUND: $PROJECT_DIR"
 
-      - name: Configure Java and Kotlin 17
+      - name: Create JVM Configuration
         shell: bash
         run: |
-          cat > .ci-jvm17.gradle <<'EOF'
+          cat > "$GITHUB_WORKSPACE/.ci-jvm17.gradle" <<'EOF'
           gradle.projectsEvaluated {
             allprojects {
               tasks.withType(
@@ -81,22 +82,25 @@ jobs:
                 targetCompatibility = '17'
               }
 
-              tasks.configureEach {
-                if (name.toLowerCase().contains('kotlin') &&
-                    hasProperty('kotlinOptions')) {
-                  kotlinOptions.jvmTarget = '17'
+              tasks.configureEach { task ->
+                if (task.name.toLowerCase().contains('kotlin') &&
+                    task.hasProperty('kotlinOptions')) {
+                  task.kotlinOptions.jvmTarget = '17'
                 }
               }
             }
           }
           EOF
 
+          test -f "$GITHUB_WORKSPACE/.ci-jvm17.gradle"
+
       - name: Build Debug APK
         shell: bash
         run: |
           set -e
+
           gradle --no-daemon \
-            --init-script .ci-jvm17.gradle \
+            --init-script "$GITHUB_WORKSPACE/.ci-jvm17.gradle" \
             -p "$PROJECT_DIR" \
             assembleDebug
 
@@ -110,11 +114,11 @@ jobs:
             -print -quit)
 
           if [ -z "$APK" ]; then
-            echo "APK not found"
+            echo "APK NOT FOUND"
             exit 1
           fi
 
-          echo "APK READY"
+          echo "APK BUILD SUCCESSFUL"
           ls -lh "$APK"
 
       - name: Upload APK
